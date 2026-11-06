@@ -1,4 +1,6 @@
 from app.models.appointment import Appointment
+from app.models.availability import Availability
+from app.models.availability_block import AvailabilityBlock
 from app.models.client import Client
 from app.models.feedback import Feedback
 from app.models.manicure import Manicure

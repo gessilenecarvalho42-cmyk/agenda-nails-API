@@ -12,27 +12,11 @@ class ServiceCreate(BaseModel):
 
 
 class ServiceUpdate(BaseModel):
-    name: Optional[str] = Field(
-        default=None,
-        min_length=1,
-        max_length=100
-    )
-    description: Optional[str] = Field(
-        default=None,
-        min_length=1,
-        max_length=200
-    )
-    price: Optional[Decimal] = Field(
-        default=None,
-        gt=0,
-        max_digits=10,
-        decimal_places=2
-    )
-    duration: Optional[str] = Field(
-        default=None,
-        min_length=1,
-        max_length=50
-    )
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    price: Optional[Decimal] = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    duration: Optional[str] = Field(default=None, min_length=1, max_length=50)
+    active: Optional[bool] = None
 
 
 class ServiceResponse(BaseModel):
@@ -41,5 +25,7 @@ class ServiceResponse(BaseModel):
     description: str
     price: Decimal
     duration: str
+    active: bool
+    manicure_id: Optional[int] = None
 
     model_config = {"from_attributes": True}

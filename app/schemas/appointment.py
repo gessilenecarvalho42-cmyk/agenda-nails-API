@@ -11,6 +11,18 @@ class AppointmentCreate(BaseModel):
     service_id: int
 
 
+class ServiceSummary(BaseModel):
+    name: str
+
+    model_config = {"from_attributes": True}
+
+
+class ClientSummary(BaseModel):
+    name: str
+
+    model_config = {"from_attributes": True}
+
+
 class AppointmentResponse(BaseModel):
     id: int
     date: date
@@ -19,5 +31,7 @@ class AppointmentResponse(BaseModel):
     client_id: int
     manicure_id: int
     service_id: int
+    service: ServiceSummary
+    client: ClientSummary
 
     model_config = {"from_attributes": True}

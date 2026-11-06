@@ -1,4 +1,6 @@
 from app.schemas.appointment import *
+from app.schemas.availability import *
+from app.schemas.availability_block import *
 from app.schemas.client import *
 from app.schemas.feedback import *
 from app.schemas.manicure import *

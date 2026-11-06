@@ -1,10 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.auth_security import obter_usuario_atual
 from app.models.notification import Notification
 from app.models.appointment import Appointment
-from app.schemas.notification import NotificationCreate, NotificationResponse
+from app.models.user import User
+from app.schemas.notification import NotificationResponse
 
 
 router = APIRouter(
@@ -13,65 +15,64 @@ router = APIRouter(
 )
 
 
-@router.post(
-    "/",
-    response_model=NotificationResponse,
-    status_code=status.HTTP_201_CREATED
-)
-def create_notification(
-    notification: NotificationCreate,
-    db: Session = Depends(get_db)
-):
-    appointment = db.query(Appointment).filter(
-        Appointment.id == notification.appointment_id
-    ).first()
-
-    if not appointment:
-        raise HTTPException(
-            status_code=404,
-            detail="Agendamento não encontrado."
-        )
-
-    new_notification = Notification(
-        type=notification.type,
-        message=notification.message,
-        appointment_id=notification.appointment_id,
-        read=False
+def consultar_notificacoes(db: Session, usuario: User):
+    consulta = db.query(Notification).join(
+        Notification.appointment
     )
 
-    db.add(new_notification)
-    db.commit()
-    db.refresh(new_notification)
+    if usuario.role.upper() == "CLIENTE" and usuario.client_id:
+        return consulta.filter(
+            Appointment.client_id == usuario.client_id
+        )
 
-    return new_notification
+    if usuario.role.upper() == "MANICURE" and usuario.manicure_id:
+        return consulta.filter(
+            Appointment.manicure_id == usuario.manicure_id
+        )
+
+    raise HTTPException(
+        status_code=403,
+        detail="Conta sem vínculo válido com cliente ou manicure."
+    )
 
 
 @router.get(
-    "/",
+    "/minhas",
     response_model=list[NotificationResponse]
 )
-def list_notifications(
-    db: Session = Depends(get_db)
+def minhas_notificacoes(
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
-    return db.query(Notification).all()
+    return consultar_notificacoes(
+        db, usuario
+    ).order_by(Notification.sent_date.desc()).all()
 
 
-@router.get(
-    "/{notification_id}",
+@router.put(
+    "/{notification_id}/ler",
     response_model=NotificationResponse
 )
-def get_notification(
+def marcar_como_lida(
     notification_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
-    notification = db.query(Notification).filter(
+    notificacao = consultar_notificacoes(
+        db, usuario
+    ).filter(
         Notification.id == notification_id
     ).first()
 
-    if not notification:
+    if not notificacao:
         raise HTTPException(
             status_code=404,
             detail="Notificação não encontrada."
         )
 
-    return notification
+    notificacao.read = True
+
+    db.commit()
+    db.refresh(notificacao)
+
+    return notificacao

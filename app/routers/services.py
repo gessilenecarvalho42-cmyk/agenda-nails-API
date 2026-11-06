@@ -2,8 +2,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.auth_security import obter_usuario_atual
 from app.models.service import Service
-from app.schemas.service import ServiceCreate, ServiceUpdate, ServiceResponse
+from app.models.user import User
+from app.schemas.service import (
+    ServiceCreate,
+    ServiceUpdate,
+    ServiceResponse,
+)
 
 
 router = APIRouter(
@@ -12,37 +18,68 @@ router = APIRouter(
 )
 
 
+def verificar_manicure(usuario: User):
+    if usuario.role != "MANICURE" or not usuario.manicure_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso permitido somente para manicures."
+        )
+
+
 @router.post(
     "/",
     response_model=ServiceResponse,
     status_code=status.HTTP_201_CREATED
 )
 def create_service(
-    service: ServiceCreate,
-    db: Session = Depends(get_db)
+    service_data: ServiceCreate,
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
-    new_service = Service(
-        name=service.name,
-        description=service.description,
-        price=service.price,
-        duration=service.duration
+    verificar_manicure(usuario)
+
+    service = Service(
+        name=service_data.name,
+        description=service_data.description,
+        price=service_data.price,
+        duration=service_data.duration,
+        active=True,
+        manicure_id=usuario.manicure_id
     )
 
-    db.add(new_service)
+    db.add(service)
     db.commit()
-    db.refresh(new_service)
+    db.refresh(service)
 
-    return new_service
+    return service
 
 
+# Serviços da manicure logada
+@router.get(
+    "/minhas",
+    response_model=list[ServiceResponse]
+)
+def list_my_services(
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
+):
+    verificar_manicure(usuario)
+
+    return db.query(Service).filter(
+        Service.manicure_id == usuario.manicure_id,
+        Service.active.is_(True)
+    ).order_by(Service.id).all()
+
+
+# Lista geral para os clientes escolherem serviços
 @router.get(
     "/",
     response_model=list[ServiceResponse]
 )
-def list_services(
-    db: Session = Depends(get_db)
-):
-    return db.query(Service).all()
+def list_services(db: Session = Depends(get_db)):
+    return db.query(Service).filter(
+        Service.active.is_(True)
+    ).order_by(Service.id).all()
 
 
 @router.get(
@@ -53,11 +90,9 @@ def get_service(
     service_id: int,
     db: Session = Depends(get_db)
 ):
-    service = (
-        db.query(Service)
-        .filter(Service.id == service_id)
-        .first()
-    )
+    service = db.query(Service).filter(
+        Service.id == service_id
+    ).first()
 
     if not service:
         raise HTTPException(
@@ -75,31 +110,26 @@ def get_service(
 def update_service(
     service_id: int,
     service_data: ServiceUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
-    service = (
-        db.query(Service)
-        .filter(Service.id == service_id)
-        .first()
-    )
+    verificar_manicure(usuario)
+
+    service = db.query(Service).filter(
+        Service.id == service_id,
+        Service.manicure_id == usuario.manicure_id
+    ).first()
 
     if not service:
         raise HTTPException(
             status_code=404,
-            detail="Serviço não encontrado."
+            detail="Serviço não encontrado ou não pertence à sua conta."
         )
 
-    if service_data.name is not None:
-        service.name = service_data.name
+    dados = service_data.model_dump(exclude_unset=True)
 
-    if service_data.description is not None:
-        service.description = service_data.description
-
-    if service_data.price is not None:
-        service.price = service_data.price
-
-    if service_data.duration is not None:
-        service.duration = service_data.duration
+    for campo, valor in dados.items():
+        setattr(service, campo, valor)
 
     db.commit()
     db.refresh(service)
@@ -109,25 +139,33 @@ def update_service(
 
 @router.delete(
     "/{service_id}",
-    response_model=ServiceResponse
+    status_code=status.HTTP_204_NO_CONTENT
 )
 def delete_service(
     service_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
-    service = (
-        db.query(Service)
-        .filter(Service.id == service_id)
-        .first()
-    )
+    verificar_manicure(usuario)
+
+    service = db.query(Service).filter(
+        Service.id == service_id,
+        Service.manicure_id == usuario.manicure_id
+    ).first()
 
     if not service:
         raise HTTPException(
             status_code=404,
-            detail="Serviço não encontrado."
+            detail="Serviço não encontrado ou não pertence à sua conta."
+        )
+
+    if service.appointments:
+        raise HTTPException(
+            status_code=409,
+            detail="Não é possível excluir um serviço que possui agendamentos."
         )
 
     db.delete(service)
     db.commit()
 
-    return service
+    return None
