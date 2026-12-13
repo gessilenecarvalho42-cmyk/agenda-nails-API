@@ -5,11 +5,28 @@ from app.database import get_db
 from app.models.client import Client
 from app.models.user import User
 from app.schemas.client import ClientCreate, ClientUpdate, ClientResponse
+from app.auth_security import obter_usuario_atual
 
 router = APIRouter(
     prefix="/api/clients",
     tags=["Clients"]
 )
+
+
+def verificar_cliente_proprio(usuario: User, client_id: int):
+    if usuario.role != "CLIENTE" or usuario.client_id != client_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Você não tem permissão para acessar este cliente."
+        )
+
+
+def verificar_manicure(usuario: User):
+    if usuario.role != "MANICURE" or usuario.manicure_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apenas manicures podem realizar esta operação."
+        )
 
 
 @router.post(
@@ -19,8 +36,11 @@ router = APIRouter(
 )
 def create_client(
     client: ClientCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
+    verificar_manicure(usuario)
+
     existing_client = db.query(Client).filter(
         Client.phone == client.phone
     ).first()
@@ -50,9 +70,14 @@ def create_client(
     response_model=list[ClientResponse]
 )
 def list_clients(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
-    return db.query(Client).all()
+    verificar_manicure(usuario)
+
+    return db.query(Client).filter(
+        Client.active == True
+    ).all()
 
 
 @router.get(
@@ -61,8 +86,11 @@ def list_clients(
 )
 def get_client(
     client_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
+    verificar_cliente_proprio(usuario, client_id)
+
     client = db.query(Client).filter(
         Client.id == client_id
     ).first()
@@ -83,8 +111,11 @@ def get_client(
 def update_client(
     client_id: int,
     client_data: ClientUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
+    verificar_cliente_proprio(usuario, client_id)
+
     client = db.query(Client).filter(
         Client.id == client_id
     ).first()
@@ -95,11 +126,10 @@ def update_client(
             detail="Cliente não encontrado."
         )
 
-    usuario = db.query(User).filter(
+    usuario_conta = db.query(User).filter(
         User.client_id == client_id
     ).first()
 
-    # Verifica se o telefone já pertence a outro cliente.
     if client_data.phone is not None:
         existing_client = db.query(Client).filter(
             Client.phone == client_data.phone,
@@ -112,14 +142,12 @@ def update_client(
                 detail="Telefone já cadastrado para outro cliente."
             )
 
-        # Verifica se o telefone já pertence a outro usuário.
         existing_user = db.query(User).filter(
-            User.phone == client_data.phone
+            User.phone == client_data.phone,
+            User.id != usuario.id
         ).first()
 
-        if existing_user and (
-            usuario is None or existing_user.id != usuario.id
-        ):
+        if existing_user:
             raise HTTPException(
                 status_code=400,
                 detail="Telefone já utilizado por outra conta."
@@ -131,10 +159,7 @@ def update_client(
 
         if client_data.phone is not None:
             client.phone = client_data.phone
-
-            # Mantém o telefone usado no login sincronizado.
-            if usuario is not None:
-                usuario.phone = client_data.phone
+            usuario_conta.phone = client_data.phone
 
         if client_data.consent_whatsapp is not None:
             client.consent_whatsapp = client_data.consent_whatsapp
@@ -155,8 +180,11 @@ def update_client(
 )
 def delete_client(
     client_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    usuario: User = Depends(obter_usuario_atual)
 ):
+    verificar_cliente_proprio(usuario, client_id)
+
     client = db.query(Client).filter(
         Client.id == client_id
     ).first()
@@ -167,7 +195,6 @@ def delete_client(
             detail="Cliente não encontrado."
         )
 
-    # Anonimização dos dados pessoais conforme LGPD.
     client.name = "Cliente anonimizado"
     client.phone = f"ANONIMIZADO-{client.id}"
     client.consent_whatsapp = False
